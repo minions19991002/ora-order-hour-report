@@ -400,7 +400,8 @@ async function parseLargeXlsx(file, specEntries) {
       const record = mappedRecord(row, candidate.mapping);
       if (candidate.spec.kind === "product") {
         const quantityField = candidate.key === "mtProduct" ? "商品销量" : "销量";
-        if (number(record[quantityField]) === 0) {
+        const salesField = candidate.key === "mtProduct" ? "商品销售额" : "销售额";
+        if (number(record[quantityField]) === 0 || number(record[salesField]) === 0) {
           preExcludedCount += 1;
           return true;
         }
@@ -952,7 +953,7 @@ function processProducts() {
       const sales = number(row[source.sales]);
       const product = source.normalize(row[source.product]) || (sales !== 0 ? text(row[source.product]) || "未命名商品" : "");
       const qty = number(row[source.qty]);
-      if (qty === 0 || (sales === 0 && (!product || product === "需要餐具" || product === "不需要餐具"))) { excluded += 1; continue; }
+      if (qty === 0 || sales === 0) { excluded += 1; continue; }
       const date = dateText(row["日期"]);
       const storeName = text(row["门店名称"]);
       const storeId = text(row[source.id]);
@@ -968,7 +969,7 @@ function processProducts() {
   return {
     tables: [{ name: "商品汇总", columns: PRODUCT_COLUMNS, rows }],
     dateMin: rows[0]?.["日期"] || "", dateMax: rows.at(-1)?.["日期"] || "",
-    summary: `汇总 ${rows.length.toLocaleString()} 行；源数据 ${rawRows.toLocaleString()} 行；剔除零销量或无销售额非商品 ${excluded.toLocaleString()} 行`,
+    summary: `汇总 ${rows.length.toLocaleString()} 行；源数据 ${rawRows.toLocaleString()} 行；剔除销量为0或销售额为0 ${excluded.toLocaleString()} 行`,
   };
 }
 
