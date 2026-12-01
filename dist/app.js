@@ -401,7 +401,8 @@ async function parseLargeXlsx(file, specEntries) {
       if (candidate.spec.kind === "product") {
         const productField = candidate.key === "mtProduct" ? "商品名" : "商品名称";
         const quantityField = candidate.key === "mtProduct" ? "商品销量" : "销量";
-        if (!text(record[productField]) || number(record[quantityField]) === 0) {
+        const salesField = candidate.key === "mtProduct" ? "商品销售额" : "销售额";
+        if ((!text(record[productField]) || number(record[quantityField]) === 0) && number(record[salesField]) === 0) {
           preExcludedCount += 1;
           return true;
         }
@@ -950,16 +951,17 @@ function processProducts() {
     rawRows += parsed.rawRowCount ?? parsed.rows.length;
     excluded += parsed.preExcludedCount ?? 0;
     for (const row of parsed.rows) {
-      const product = source.normalize(row[source.product]);
+      const sales = number(row[source.sales]);
+      const product = source.normalize(row[source.product]) || (sales !== 0 ? text(row[source.product]) || "未命名商品" : "");
       const qty = number(row[source.qty]);
-      if (!product || product === "需要餐具" || product === "不需要餐具" || qty === 0) { excluded += 1; continue; }
+      if (sales === 0 && (!product || product === "需要餐具" || product === "不需要餐具" || qty === 0)) { excluded += 1; continue; }
       const date = dateText(row["日期"]);
       const storeName = text(row["门店名称"]);
       const storeId = text(row[source.id]);
       const key = keyOf([date, source.platform, storeName, storeId, product]);
       const current = aggregated.get(key) || { "日期": date, "平台": source.platform, "门店名称": storeName, "门店id": storeId, "商品名": product, "商品销量": 0, "商品销售额": 0, "备注": isPackage(product) ? "套餐" : "" };
       current["商品销量"] += qty;
-      current["商品销售额"] += number(row[source.sales]);
+      current["商品销售额"] += sales;
       aggregated.set(key, current);
     }
   }
@@ -968,7 +970,7 @@ function processProducts() {
   return {
     tables: [{ name: "商品汇总", columns: PRODUCT_COLUMNS, rows }],
     dateMin: rows[0]?.["日期"] || "", dateMax: rows.at(-1)?.["日期"] || "",
-    summary: `汇总 ${rows.length.toLocaleString()} 行；源数据 ${rawRows.toLocaleString()} 行；剔除非商品或零销量 ${excluded.toLocaleString()} 行`,
+    summary: `汇总 ${rows.length.toLocaleString()} 行；源数据 ${rawRows.toLocaleString()} 行；剔除无销售额的非商品或零销量 ${excluded.toLocaleString()} 行`,
   };
 }
 
