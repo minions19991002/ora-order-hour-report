@@ -45,6 +45,7 @@ const PACKAGE_NAMES = new Set(["经典咖啡组合", "零咖饮品4选2", "【�
 const ELE_PROTECTED_HYPHEN_PREFIX_PATTERNS = [/^\d+(?:\.\d+)?元福利-/];
 const PRODUCT_ALIASES = new Map([
   ["超大杯美式·红宝石瑰夏（双杯套餐）", "超大杯美式·红宝石瑰夏（双杯）"],
+  ["【当季新品】双杯尝鲜套餐1", "【当季新品】双杯尝鲜套餐"],
 ]);
 const ZH_COLLATOR = new Intl.Collator("zh-CN");
 const ELE_ADDONS = new Set([
@@ -704,11 +705,16 @@ function normalizeMeituanProductName(rawName) {
   const name = isPackage(withoutAttributes) && !isPackage(withoutFinalParenthesis)
     ? withoutAttributes
     : withoutFinalParenthesis;
-  return PRODUCT_ALIASES.get(name) || name;
+  return canonicalProductName(name);
 }
 
 function normalizeEleProductName(rawName) {
   const name = stripEleTopLevelHyphen(stripTrailingAttributeBrackets(rawName));
+  return canonicalProductName(name);
+}
+
+function canonicalProductName(rawName) {
+  const name = text(rawName).replace(/\s+/g, "");
   return PRODUCT_ALIASES.get(name) || name;
 }
 
@@ -716,7 +722,10 @@ function normalizeProductName(rawName, platform = "饿了么") {
   return platform === "美团" ? normalizeMeituanProductName(rawName) : normalizeEleProductName(rawName);
 }
 
-function isPackage(name) { return PACKAGE_NAMES.has(text(name)) || PACKAGE_TOKENS.some((token) => name.includes(token)); }
+function isPackage(name) {
+  const compact = text(name).replace(/\s+/g, "");
+  return PACKAGE_NAMES.has(compact) || PACKAGE_TOKENS.some((token) => compact.includes(token));
+}
 
 function parseMeituanActivity(raw) {
   const prices = new Map();
