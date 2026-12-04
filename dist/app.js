@@ -30,10 +30,11 @@ const HEADER_ALIASES = {
 };
 
 const state = {
-  files: { mtOrder: null, eleOrder: null, mtProduct: null, eleProduct: null },
+  files: { mtOrder: [], eleOrder: [], mtProduct: [], eleProduct: [] },
   parsed: {},
   results: [],
   busy: false,
+  uploading: 0,
   bucketSettings: { min: 20, max: 80, step: 5 },
 };
 
@@ -78,7 +79,7 @@ const els = {
 };
 
 document.querySelectorAll("[data-file-input]").forEach((input) => {
-  input.addEventListener("change", () => input.files[0] && loadFile(input.dataset.fileInput, input.files[0]));
+  input.addEventListener("change", () => input.files.length && loadFilesForKey(input.dataset.fileInput, [...input.files]));
 });
 
 els.bulkInput.addEventListener("change", () => {
@@ -112,8 +113,8 @@ document.querySelectorAll(".dropzone").forEach((zone) => {
     zone.classList.remove("dragover");
   }));
   zone.addEventListener("drop", (event) => {
-    const file = event.dataTransfer.files[0];
-    if (file) loadFile(zone.dataset.key, file);
+    const files = [...event.dataTransfer.files];
+    if (files.length) loadFilesForKey(zone.dataset.key, files);
   });
 });
 
@@ -138,7 +139,7 @@ function hideAlert() {
 }
 
 function pairState(first, second, element) {
-  const count = Number(Boolean(state.files[first])) + Number(Boolean(state.files[second]));
+  const count = Number(state.files[first].length > 0) + Number(state.files[second].length > 0);
   element.className = "pair-status";
   if (count === 2) {
     element.textContent = "已就绪";
@@ -152,18 +153,20 @@ function pairState(first, second, element) {
 }
 
 function updateUi() {
-  const count = Object.values(state.files).filter(Boolean).length;
-  els.readyCount.textContent = `${count} / 4`;
+  const count = Object.values(state.files).reduce((sum, files) => sum + files.length, 0);
+  els.readyCount.textContent = `${count}个`;
   pairState("mtOrder", "eleOrder", els.orderPairStatus);
   pairState("mtProduct", "eleProduct", els.productPairStatus);
-  const hasOrderPair = state.files.mtOrder && state.files.eleOrder;
-  const hasProductPair = state.files.mtProduct && state.files.eleProduct;
-  els.generate.disabled = state.busy || !(hasOrderPair || hasProductPair);
+  const hasOrderPair = state.files.mtOrder.length && state.files.eleOrder.length;
+  const hasProductPair = state.files.mtProduct.length && state.files.eleProduct.length;
+  els.generate.disabled = state.busy || state.uploading > 0 || !(hasOrderPair || hasProductPair);
+  els.clear.disabled = state.uploading > 0;
 }
 
 function clearAll() {
+  if (state.uploading) return;
   for (const key of Object.keys(state.files)) {
-    state.files[key] = null;
+    state.files[key] = [];
     delete state.parsed[key];
     const zone = document.querySelector(`[data-key="${key}"]`);
     zone.classList.remove("loaded", "invalid");
@@ -179,18 +182,40 @@ function clearAll() {
   updateUi();
 }
 
+function addParsedFile(key, file, parsed) {
+  const files = state.files[key];
+  if (files.some((existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) return false;
+  files.push(file);
+  const current = state.parsed[key];
+  if (!current) {
+    parsed.rawRowCount ??= parsed.rows.length;
+    parsed.preExcludedCount ??= 0;
+    state.parsed[key] = parsed;
+  } else {
+    for (const row of parsed.rows) current.rows.push(row);
+    current.rawRowCount += parsed.rawRowCount ?? parsed.rows.length;
+    current.preExcludedCount += parsed.preExcludedCount ?? 0;
+    if (parsed.dateMin && (!current.dateMin || parsed.dateMin < current.dateMin)) current.dateMin = parsed.dateMin;
+    if (parsed.dateMax && (!current.dateMax || parsed.dateMax > current.dateMax)) current.dateMax = parsed.dateMax;
+  }
+  return true;
+}
+
 function applyLoadedFile(key, file, parsed) {
   const zone = document.querySelector(`[data-key="${key}"]`);
   const fileState = zone.querySelector(".file-state");
-  state.files[key] = file;
-  state.parsed[key] = parsed;
+  if (!addParsedFile(key, file, parsed)) return false;
+  const combined = state.parsed[key];
+  const files = state.files[key];
   zone.classList.remove("invalid");
   zone.classList.add("loaded");
-  const range = parsed.dateMin && parsed.dateMax ? ` · ${parsed.dateMin} 至 ${parsed.dateMax}` : "";
-  const rowCount = parsed.rawRowCount && parsed.rawRowCount !== parsed.rows.length
-    ? `${parsed.rows.length.toLocaleString()}行可用数据 / ${parsed.rawRowCount.toLocaleString()}行源数据`
-    : `${parsed.rows.length.toLocaleString()}行`;
-  fileState.textContent = `${file.name} · ${rowCount}${range}`;
+  const range = combined.dateMin && combined.dateMax ? ` · ${combined.dateMin} 至 ${combined.dateMax}` : "";
+  const rowCount = combined.rawRowCount !== combined.rows.length
+    ? `${combined.rows.length.toLocaleString()}行可用数据 / ${combined.rawRowCount.toLocaleString()}行源数据`
+    : `${combined.rows.length.toLocaleString()}行`;
+  fileState.textContent = `${files.length === 1 ? file.name : `${files.length}个文件`} · ${rowCount}${range}`;
+  fileState.title = files.map((item) => item.name).join("\n");
+  return true;
 }
 
 async function loadBulkFiles(files) {
@@ -200,10 +225,13 @@ async function loadBulkFiles(files) {
     return;
   }
   els.bulkDropzone.classList.add("processing");
+  state.uploading += 1;
+  updateUi();
   els.bulkDropzone.querySelector(".bulk-action").textContent = `正在识别 0 / ${excelFiles.length}`;
   hideAlert();
   const loaded = [];
   const failed = [];
+  let duplicates = 0;
   try {
     let completed = 0;
     for (let start = 0; start < excelFiles.length; start += 2) {
@@ -221,8 +249,8 @@ async function loadBulkFiles(files) {
       }));
       for (const result of results) {
         if (result.identified) {
-          applyLoadedFile(result.identified.key, result.file, result.identified.parsed);
-          loaded.push(FILE_SPECS[result.identified.key].label);
+          if (applyLoadedFile(result.identified.key, result.file, result.identified.parsed)) loaded.push(FILE_SPECS[result.identified.key].label);
+          else duplicates += 1;
         } else failed.push(result.file.name);
       }
       updateUi();
@@ -231,9 +259,10 @@ async function loadBulkFiles(files) {
     if (failed.length) {
       showAlert(`已识别${loaded.length}个文件；以下文件无法按现有表头识别：${failed.join("、")}`, "error");
     } else {
-      showAlert(`已自动识别：${loaded.join("、")}。可直接生成报表，也可以单独替换文件。`);
+      showAlert(`已新增${loaded.length}个文件${duplicates ? `，跳过${duplicates}个重复文件` : ""}。可继续追加，或生成报表。`);
     }
   } finally {
+    state.uploading -= 1;
     els.bulkDropzone.classList.remove("processing");
     els.bulkDropzone.querySelector(".bulk-action").textContent = "选择多个Excel";
     els.bulkInput.value = "";
@@ -248,23 +277,36 @@ function likelySpecEntries(filename) {
   return entries;
 }
 
-async function loadFile(key, file) {
+async function loadFilesForKey(key, files) {
   const zone = document.querySelector(`[data-key="${key}"]`);
   const fileState = zone.querySelector(".file-state");
-  zone.classList.remove("loaded", "invalid");
+  const previousLabel = fileState.textContent;
+  state.uploading += 1;
+  updateUi();
   fileState.textContent = "正在识别…";
   hideAlert();
-  try {
-    if (!/\.xlsx?$/i.test(file.name)) throw new Error("请选择 .xlsx 或 .xls 文件");
-    const identified = await parseWorkbook(file, [[key, FILE_SPECS[key]]]);
-    applyLoadedFile(key, file, identified.parsed);
-  } catch (error) {
-    state.files[key] = null;
-    delete state.parsed[key];
+  const failed = [];
+  let added = 0;
+  for (const file of files) {
+    try {
+      if (!/\.xlsx?$/i.test(file.name)) throw new Error("请选择 .xlsx 或 .xls 文件");
+      const identified = await parseWorkbook(file, [[key, FILE_SPECS[key]]]);
+      if (applyLoadedFile(key, file, identified.parsed)) added += 1;
+    } catch (error) {
+      failed.push(`${file.name}：${error.message}`);
+    }
+  }
+  zone.querySelector("input").value = "";
+  if (state.files[key].length) {
+    zone.classList.remove("invalid");
+    if (!added) fileState.textContent = previousLabel;
+  } else {
     zone.classList.add("invalid");
     fileState.textContent = "识别失败";
-    showAlert(`${FILE_SPECS[key].label}：${error.message}`, "error");
   }
+  if (failed.length) showAlert(failed.join("；"), "error");
+  else showAlert(`已新增${added}个${FILE_SPECS[key].label}文件${added ? "，可继续追加" : "，重复文件已跳过"}。`);
+  state.uploading -= 1;
   updateUi();
 }
 
@@ -984,8 +1026,8 @@ function processProducts() {
 
 async function generateAvailableReports() {
   if (state.busy) return;
-  const orderPair = state.files.mtOrder && state.files.eleOrder;
-  const productPair = state.files.mtProduct && state.files.eleProduct;
+  const orderPair = state.files.mtOrder.length && state.files.eleOrder.length;
+  const productPair = state.files.mtProduct.length && state.files.eleProduct.length;
   if (!orderPair && !productPair) return;
   try {
     state.bucketSettings = readBucketSettings();
@@ -994,12 +1036,12 @@ async function generateAvailableReports() {
     showAlert(error.message, "error");
     return;
   }
-  const partialOrder = Boolean(state.files.mtOrder) !== Boolean(state.files.eleOrder);
-  const partialProduct = Boolean(state.files.mtProduct) !== Boolean(state.files.eleProduct);
+  const partialOrder = Boolean(state.files.mtOrder.length) !== Boolean(state.files.eleOrder.length);
+  const partialProduct = Boolean(state.files.mtProduct.length) !== Boolean(state.files.eleProduct.length);
   if (partialOrder || partialProduct) {
     const missing = [];
-    if (partialOrder) missing.push(state.files.mtOrder ? "饿了么订单" : "美团订单");
-    if (partialProduct) missing.push(state.files.mtProduct ? "饿了么商品" : "美团商品");
+    if (partialOrder) missing.push(state.files.mtOrder.length ? "饿了么订单" : "美团订单");
+    if (partialProduct) missing.push(state.files.mtProduct.length ? "饿了么商品" : "美团商品");
     showAlert(`未成对的数据不会生成：还缺${missing.join("、")}。已就绪的数据仍会正常处理。`);
   } else hideAlert();
 
@@ -1389,7 +1431,7 @@ function registerWebMcp() {
     description: "查看ORA报表台当前上传文件和可生成报表状态",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
-    execute: async () => ({ content: [{ type: "text", text: JSON.stringify({ uploaded: Object.fromEntries(Object.entries(state.files).map(([key, file]) => [key, file?.name || null])), generated: state.results.map((item) => item.filename) }, null, 2) }] }),
+    execute: async () => ({ content: [{ type: "text", text: JSON.stringify({ uploaded: Object.fromEntries(Object.entries(state.files).map(([key, files]) => [key, files.map((file) => file.name)])), generated: state.results.map((item) => item.filename) }, null, 2) }] }),
   });
   document.modelContext.registerTool({
     name: "generate_available_reports",

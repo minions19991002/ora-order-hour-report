@@ -41,7 +41,7 @@
         <span class="bulk-icon" aria-hidden="true">↑</span>
         <span class="bulk-copy">
           <strong>批量上传</strong>
-          <small>同时选择2个或4个双平台文件，自动识别订单与商品</small>
+          <small>可选择单月或多月的双平台文件，自动合并同类数据</small>
         </span>
         <span class="bulk-action">选择多个Excel</span>
       </label>
@@ -54,14 +54,14 @@
           </div>
           <div class="drop-grid">
             <label class="dropzone" data-key="mtOrder">
-              <input type="file" accept=".xlsx,.xls" data-file-input="mtOrder">
+              <input type="file" accept=".xlsx,.xls" data-file-input="mtOrder" multiple>
               <span class="platform mt">美团</span>
               <strong>美团订单</strong>
               <small>拖入或选择Excel</small>
               <span class="file-state">未选择</span>
             </label>
             <label class="dropzone" data-key="eleOrder">
-              <input type="file" accept=".xlsx,.xls" data-file-input="eleOrder">
+              <input type="file" accept=".xlsx,.xls" data-file-input="eleOrder" multiple>
               <span class="platform ele">饿了么</span>
               <strong>饿了么订单</strong>
               <small>拖入或选择Excel</small>
@@ -77,14 +77,14 @@
           </div>
           <div class="drop-grid">
             <label class="dropzone" data-key="mtProduct">
-              <input type="file" accept=".xlsx,.xls" data-file-input="mtProduct">
+              <input type="file" accept=".xlsx,.xls" data-file-input="mtProduct" multiple>
               <span class="platform mt">美团</span>
               <strong>美团商品</strong>
               <small>拖入或选择Excel</small>
               <span class="file-state">未选择</span>
             </label>
             <label class="dropzone" data-key="eleProduct">
-              <input type="file" accept=".xlsx,.xls" data-file-input="eleProduct">
+              <input type="file" accept=".xlsx,.xls" data-file-input="eleProduct" multiple>
               <span class="platform ele">饿了么</span>
               <strong>饿了么商品</strong>
               <small>拖入或选择Excel</small>
@@ -113,7 +113,7 @@
 
       <div class="action-row">
         <div class="ready-summary">
-          <span id="readyCount">0 / 4</span>
+          <span id="readyCount">0个</span>
           <small>已识别文件</small>
         </div>
         <button id="generateBtn" class="primary-btn" type="button" disabled>
@@ -155,6 +155,6 @@
   <footer>ORA Coffee · 双平台运营报表</footer>
 
   <script src="./vendor/xlsx.full.min.js?v=20261102-4"></script>
-  <script src="./app.js?v=20261203-1"></script>
+  <script src="./app.js?v=20261204-1"></script>
 </body>
 </html>
